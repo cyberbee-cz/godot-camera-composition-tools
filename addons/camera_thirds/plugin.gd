@@ -27,6 +27,9 @@ const VIEWPORT_TO_CAMERA_ID := 21
 const CAMERA_TO_VIEWPORT_ID := 22
 const COPY_CAMERA_LOCATION_ID := 23
 const CAMERA_PREVIEW_ID := 24
+const THICKNESS_ID := 25
+const MIN_GUIDE_THICKNESS := 1.0
+const MAX_GUIDE_THICKNESS := 5.0
 const INFO_REFRESH_INTERVAL := 0.1
 
 var preview_buttons: Dictionary[Node, CheckBox] = {}
@@ -39,6 +42,10 @@ var color_picker: ColorPicker
 var opacity_popup: PopupPanel
 var opacity_input: HSlider
 var opacity_label: Label
+var thickness_popup: PopupPanel
+var thickness_input: HSlider
+var thickness_label: Label
+var guide_thickness := MIN_GUIDE_THICKNESS
 var viewport_cameras: Dictionary[Node, Camera3D] = {}
 var show_thirds := true
 var show_center := false
@@ -97,6 +104,28 @@ func _enter_tree() -> void:
 		update_overlays()
 	)
 	opacity_popup.popup_hide.connect(_flush_grid_settings)
+	thickness_popup = PopupPanel.new()
+	thickness_popup.name = "GuideThicknessPopup"
+	thickness_popup.wrap_controls = true
+	add_child(thickness_popup)
+	var thickness_controls := VBoxContainer.new()
+	thickness_controls.custom_minimum_size.x = 220.0 * EditorInterface.get_editor_scale()
+	thickness_popup.add_child(thickness_controls)
+	thickness_label = Label.new()
+	thickness_controls.add_child(thickness_label)
+	thickness_input = HSlider.new()
+	thickness_input.accessibility_name = "Guide Thickness"
+	thickness_input.min_value = MIN_GUIDE_THICKNESS
+	thickness_input.max_value = MAX_GUIDE_THICKNESS
+	thickness_input.step = 1
+	thickness_controls.add_child(thickness_input)
+	thickness_input.value_changed.connect(func(value: float) -> void:
+		guide_thickness = value
+		_sync_thickness_input()
+		settings_dirty = true
+		update_overlays()
+	)
+	thickness_popup.popup_hide.connect(_flush_grid_settings)
 	for index in range(4):
 		var viewport := EditorInterface.get_editor_viewport_3d(index)
 		var viewport_panel := viewport.get_parent().get_parent()
@@ -153,6 +182,7 @@ func _add_grid_menu(viewport_panel: Node, button: CheckBox) -> void:
 	guides.add_check_item("Center", CENTER_ID)
 	guides.add_check_item("Square", SQUARE_ID)
 	guides.add_check_item("Diagonal", DIAGONAL_ID)
+	guides.add_item("Thickness…", THICKNESS_ID)
 	guides.hide_on_checkable_item_selection = false
 	guides.add_separator("Safe Area")
 	var ratio_id := SAFE_AREA_ID
@@ -191,6 +221,9 @@ func _select_grid_item(id: int, viewport_panel: Node) -> void:
 			_set_grid_color(DEFAULT_GRID_COLOR)
 			_flush_grid_settings()
 		RESET_ALL_ID: _reset_all_grid_settings()
+		THICKNESS_ID:
+			_sync_thickness_input()
+			thickness_popup.popup_centered.call_deferred()
 		SAFE_AREA_OPACITY_ID:
 			_sync_opacity_input()
 			opacity_popup.popup_centered.call_deferred()
@@ -261,12 +294,20 @@ func _load_grid_settings(scene: Node) -> void:
 	set_process(show_camera_info)
 	safe_area = options.get("safe_area", 0)
 	safe_area_opacity = options.get("safe_area_opacity", MASK_COLOR.a)
+	guide_thickness = clampf(options.get("guide_thickness", MIN_GUIDE_THICKNESS), MIN_GUIDE_THICKNESS, MAX_GUIDE_THICKNESS)
+	if is_instance_valid(thickness_input):
+		_sync_thickness_input()
 	if is_instance_valid(opacity_input):
 		_sync_opacity_input()
 	grid_color = options.get("color", DEFAULT_GRID_COLOR)
 	if is_instance_valid(color_picker):
 		color_picker.color = grid_color
 	update_overlays()
+
+
+func _sync_thickness_input() -> void:
+	thickness_input.set_value_no_signal(guide_thickness)
+	thickness_label.text = "Guide Thickness  %d px" % roundi(guide_thickness)
 
 
 func _sync_opacity_input() -> void:
@@ -290,6 +331,7 @@ func _save_grid_settings() -> void:
 		"camera_info": show_camera_info,
 		"safe_area": safe_area,
 		"safe_area_opacity": safe_area_opacity,
+		"guide_thickness": guide_thickness,
 		"color": grid_color,
 	})
 
@@ -412,8 +454,8 @@ func _forward_3d_force_draw_over_viewport(overlay: Control) -> void:
 		var radius := 7.0 * EditorInterface.get_editor_scale()
 		for axis in [Vector2.RIGHT, Vector2.DOWN]:
 			var offset: Vector2 = axis * radius
-			overlay.draw_line(center - offset, center + offset, Color(0, 0, 0, 0.65), 3.0)
-			overlay.draw_line(center - offset, center + offset, grid_color, 1.0)
+			overlay.draw_line(center - offset, center + offset, Color(0, 0, 0, 0.65), guide_thickness + 2.0)
+			overlay.draw_line(center - offset, center + offset, grid_color, guide_thickness)
 	if show_square and frame.has_area():
 		_draw_square_grid(overlay, frame)
 	if show_diagonal:
@@ -527,5 +569,5 @@ func _draw_cross(overlay: Control, frame: Rect2, fraction: float) -> void:
 
 
 func _draw_guide(overlay: Control, start: Vector2, end: Vector2) -> void:
-	overlay.draw_dashed_line(start, end, Color(0.0, 0.0, 0.0, 0.65), 3.0, 8.0)
-	overlay.draw_dashed_line(start, end, grid_color, 1.0, 8.0)
+	overlay.draw_dashed_line(start, end, Color(0.0, 0.0, 0.0, 0.65), guide_thickness + 2.0, 8.0)
+	overlay.draw_dashed_line(start, end, grid_color, guide_thickness, 8.0)
